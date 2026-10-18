@@ -1,0 +1,34 @@
+# Rust build output
+/target/
+
+# Catalogs (user data, may be encrypted) and runtime files
+*.fvc
+*.fvc.lock
+*.fvc.tmp
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# Bundled VLC runtime next to the exe
+/vlc/
+
+# Coverage / profiling
+*.profraw
+*.profdata
+lcov.info
+
+# Tool indexes and local settings
+/.codegraph/
+/.claude/settings.local.json
+
+# IDE / editor
+/.idea/
+/.vscode/
+*.swp
+*~
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
