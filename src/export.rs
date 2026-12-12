@@ -138,6 +138,15 @@ fn csv_escape(s: &str) -> String {
     }
 }
 
+/// Text that Excel would run as a formula (`=cmd|...`, `+`, `-`, `@`) gets a leading `'`; titles and tags come from file names.
+fn csv_text(s: String) -> String {
+    if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s
+    }
+}
+
 /// UTF-8 with BOM so Excel reads non-Latin text correctly.
 fn csv(rows: &[Row], fields: &[Field]) -> String {
     let mut out = String::from('\u{feff}');
@@ -145,7 +154,10 @@ fn csv(rows: &[Row], fields: &[Field]) -> String {
     out.push_str(&header.join(","));
     out.push_str("\r\n");
     for r in rows {
-        let line: Vec<String> = fields.iter().map(|f| csv_escape(&cell(r, *f))).collect();
+        let line: Vec<String> = fields
+            .iter()
+            .map(|f| csv_escape(&if *f == Field::Size { cell(r, *f) } else { csv_text(cell(r, *f)) }))
+            .collect();
         out.push_str(&line.join(","));
         out.push_str("\r\n");
     }
@@ -244,6 +256,19 @@ mod tests {
         assert_eq!(lines[0], "Title,Tags,Quality,Size (bytes)");
         assert_eq!(lines[1], "\"Alpha, \"\"the\"\" first\",city; night,1920x1080 (1080p),1000");
         assert_eq!(lines[2], "Бета,,,2000");
+        let _ = std::fs::remove_file(p);
+    }
+
+    #[test]
+    fn csv_neutralizes_formulas() {
+        let db = db();
+        db.insert_video("c:/v/c.mp4", "=HYPERLINK(\"http://x\")", 1.0, None, 0, 5, None).unwrap();
+        db.insert_video("c:/v/d.mp4", "-1+1", 1.0, None, 0, 5, None).unwrap();
+        let p = tmp("formula.csv");
+        export(&db, &[Field::Title, Field::Size], Format::Csv, &p).unwrap();
+        let s = std::fs::read_to_string(&p).unwrap();
+        assert!(s.contains("\r\n\"'=HYPERLINK(\"\"http://x\"\")\",5\r\n"), "{s}");
+        assert!(s.contains("\r\n'-1+1,5\r\n"), "{s}");
         let _ = std::fs::remove_file(p);
     }
 
