@@ -1,6 +1,6 @@
-# Fast Video Cataloger – Rust clone: progress
+# MineVerse Studio – Rust clone: progress
 
-Target: clean-room functional clone of `c:\Tools\Fast Video Cataloger\FastVideoCataloger_ws.exe`
+Target: clean-room functional clone of the original application executable
 (original = WPF/.NET, SQLite via System.Data.SQLite, DirectShow + LAV Filters for decoding).
 Clone stack: Rust + eframe/egui 0.29, rusqlite 0.32 (bundled SQLite), ffmpeg/ffprobe/ffplay CLI, rfd dialogs.
 
@@ -23,7 +23,7 @@ VLC lookup: `FVC_VLC_DIR` env, `<exe dir>\vlc`, `%ProgramFiles%\VideoLAN\VLC`. W
   Scene time = `Thumbnail.FrameTimeMS` (real, ms) + `FrameNo` (UNIQUE per video). Clone sets FrameNo = round(ms).
   Older clone catalogs (`TimeSeconds`) are migrated on open.
 - Default genres (seeded on new catalog, ID order): Not set, Action, Adventure, ... Western, xxx.
-- UI from `FastVideoCataloger_ws.g.resources` BAML (extracted to scratchpad, strings only):
+- UI from original exe resources BAML (extracted to scratchpad, strings only):
   default AvalonDock layout = left pane group 400px (Video Catalog / Video Wall / Scene Search / Add Videos / Actors /
   Attract* / File Organizer, tabs at bottom), document pane "Video" (scenes), bottom pane 300px (Video Player,
   Companion Images), right auto-hide side (Video Details, Documentation, Keywording, Actions, Cast).
@@ -35,7 +35,7 @@ VLC lookup: `FVC_VLC_DIR` env, `<exe dir>\vlc`, `%ProgramFiles%\VideoLAN\VLC`. W
 ## Done
 - [x] Project skeleton, Cargo.toml, release build
 - [x] Catalog DB (`src/db.rs`) with original-compatible table/column names, WAL
-- [x] New / Open catalog (.fvc), last catalog remembered (`%APPDATA%\FastVideoCatalogerRs`), CLI arg
+- [x] New / Open catalog (.fvc), last catalog remembered (`%APPDATA%\MineVerseStudio`), CLI arg
 - [x] Add Videos pane: File/Folder pickers, drag'n drop, include subfolders, interval, shared tags/genre/rating
 - [x] Background indexer (`src/indexer.rs`): ffprobe duration, ffmpeg frame grab every N s (320px JPEG),
       cover image, progress, cancel, skip already cataloged
@@ -134,6 +134,15 @@ VLC lookup: `FVC_VLC_DIR` env, `<exe dir>\vlc`, `%ProgramFiles%\VideoLAN\VLC`. W
       cut to 60 chars; up to 3, fade 0.3 s, also fullscreen), Window > Show moments on video. Test `moment_plates_on_video`.
 - [x] Actors pane: Ctrl+click selects several actors (`App::actor_multi`); dragging one of them to Cast or its
       "Add N Actors to Cast" menu item adds all of them. Test `ctrl_click_actors_go_to_cast_together`.
+- [x] File > Export Video List...: all videos to .xlsx / .csv / .json, user picks fields (title, actors, tags, path, length, quality, size); `src/export.rs`, MCP `export_videos`. Quality = resolution stored in `VideoFile.Width/Height` at indexing (blank for videos indexed earlier)
+- [x] External player: Window > Play in external player (saved in `<config dir>/MineVerseStudio/settings.json`)
+      sends catalog double click, Play from here and moments to the system default player; a plain scene click then
+      only selects. Player toolbar button "Play video file in external video player" opens the player's video at the
+      current position and pauses the embedded one. Known default players (VLC, mpv, MPC-HC/BE, PotPlayer, found via
+      `AssocQueryStringW`) start at the position, others from the start. Tests `external_player_option`,
+      `player_toolbar_plays_externally_at_position`, `external_player_start_args`, `settings_round_trip`.
+- [x] Start page: catalogs leave the recent list via right click > Remove from list or the Remove button (the file
+      stays). Test `start_page_removes_recent_catalogs`.
 
 ## TODO (next iterations)
 - [ ] Remove the TEMPORARY File > "Export Unencrypted Copy..." (`App::export_plain`, test `export_unencrypted_copy`):

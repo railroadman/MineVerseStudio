@@ -3,6 +3,7 @@
 mod app;
 mod crypt;
 mod db;
+mod export;
 mod indexer;
 mod lock;
 mod maintenance;
@@ -55,7 +56,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "Fast Video Cataloger",
+        "MineVerse Studio",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, catalog, mcp_port)))),
     )

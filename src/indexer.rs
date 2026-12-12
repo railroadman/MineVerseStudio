@@ -46,17 +46,22 @@ pub fn hidden_cmd(program: &str) -> Command {
     c
 }
 
-pub fn probe_duration(path: &Path) -> Result<f64> {
+/// (duration seconds, frame width, frame height) in one ffprobe call; size is (0, 0) when there is no video stream.
+pub fn probe_video(path: &Path) -> Result<(f64, i64, i64)> {
     let out = hidden_cmd("ffprobe")
-        .args(["-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"])
+        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration"])
+        .args(["-of", "json"])
         .arg(path)
         .stdin(Stdio::null())
         .output()
         .context("ffprobe not found in PATH")?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    s.trim()
-        .parse::<f64>()
-        .map_err(|_| anyhow!("cannot read duration: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    let duration = v["format"]["duration"]
+        .as_str()
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .ok_or_else(|| anyhow!("cannot read duration: {}", String::from_utf8_lossy(&out.stderr).trim()))?;
+    let dim = |k: &str| v["streams"][0][k].as_i64().unwrap_or(0);
+    Ok((duration, dim("width"), dim("height")))
 }
 
 /// Grab one JPEG frame at `t` seconds, scaled to `width`.
@@ -165,7 +170,7 @@ fn index_one(
     if db.video_id_by_path(&path_str)?.is_some() {
         bail!("already in catalog");
     }
-    let duration = probe_duration(path)?;
+    let (duration, width, height) = probe_video(path)?;
     let times = scene_times(duration, job.interval);
     let mut frames = Vec::with_capacity(times.len());
     for (i, t) in times.iter().enumerate() {
@@ -186,6 +191,7 @@ fn index_one(
     db.conn.execute_batch("BEGIN")?;
     let res = (|| -> Result<i64> {
         let id = db.insert_video(&path_str, &title, duration, genre, job.rating, size, cover)?;
+        db.set_resolution(id, width, height)?;
         for (t, jpg) in &frames {
             let (w, h) = jpeg_size(jpg);
             db.insert_thumb(id, *t, jpg, w, h)?;
@@ -251,6 +257,7 @@ mod tests {
         let v = db.video(id).unwrap().unwrap();
         assert!((v.length - 12.0).abs() < 0.5);
         assert_eq!(v.rating, 4);
+        assert_eq!((v.width, v.height), (640, 360));
         assert_eq!(v.file_size, std::fs::metadata(&clip).unwrap().len() as i64);
         assert!(v.genre.is_some());
         let thumbs = db.thumbs(id).unwrap();

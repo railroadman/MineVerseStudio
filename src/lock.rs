@@ -7,7 +7,7 @@ use std::path::Path;
 
 pub fn lock(catalog: &Path) -> Result<File> {
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(catalog.with_extension("fvc.lock"))?;
-    f.try_lock().map_err(|_| anyhow!("Catalog is open in another Fast Video Cataloger process"))?;
+    f.try_lock().map_err(|_| anyhow!("Catalog is open in another MineVerse Studio process"))?;
     Ok(f)
 }
 
@@ -22,7 +22,7 @@ mod tests {
         let cat = dir.join("lock_test.fvc");
         let first = lock(&cat).unwrap();
         let err = lock(&cat).err().unwrap().to_string();
-        assert_eq!(err, "Catalog is open in another Fast Video Cataloger process");
+        assert_eq!(err, "Catalog is open in another MineVerse Studio process");
         drop(first);
         assert!(lock(&cat).is_ok());
     }

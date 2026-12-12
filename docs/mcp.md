@@ -1,6 +1,6 @@
 # MCP server
 
-Fast Video Cataloger exposes its catalog functions as MCP tools (protocol 2025-06-18, falls back to 2025-03-26 / 2024-11-05).
+MineVerse Studio exposes its catalog functions as MCP tools (protocol 2025-06-18, falls back to 2025-03-26 / 2024-11-05).
 
 Two ways to run it:
 
@@ -75,6 +75,7 @@ Tool names and argument names are public API: they are only extended, never rena
 | `delete_moment` | write, destructive | delete a moment |
 | `play_moment` | GUI | play the moment's video from its start |
 | `check_catalog` | write | missing files, duplicates, refresh file sizes |
+| `export_videos` | destructive | write all videos to a local `.xlsx` / `.csv` / `.json` file: `path`, optional `format` (default from extension) and `fields` (title, actors, tags, path, length_seconds, quality, size_bytes; default all); extension must match the format; an existing file is refused unless `overwrite: true` |
 | `index_files` | | start background indexing of files / folders |
 | `index_status`, `index_cancel` | | indexing progress (0-1, share of files; after the job: 1 when done, the reached value when cancelled) / cancel |
 | `save_catalog` | | save now |
@@ -92,6 +93,7 @@ Every `Act` in `src/app.rs` is either served by a tool or listed as UI-only.
 | `Capture` | `add_scene` |
 | `StartJob` | `index_files` |
 | `CheckCatalog` | `check_catalog` |
+| `ExportVideos` | `export_videos` (the file dialog is replaced by `path`) |
 | `SelectClick` | UI-only: Ctrl / Shift multi-selection in the catalog |
 | `RemoveVideo` | `remove_video` |
 | `RemoveVideos` | `remove_video`, called once per video (the GUI asks for confirmation when more than one); both refused while indexing runs |

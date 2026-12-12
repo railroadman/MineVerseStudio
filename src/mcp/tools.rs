@@ -4,6 +4,7 @@
 use super::Backend;
 use crate::app::{fmt_time, portrait_jpeg};
 use crate::db::{Actor, Db, Filter, Gender, Moment, MomentQuery, MomentSort, MomentType, RatingCmp, SortBy, Tag, Video};
+use crate::export::{self, Field, Format};
 use crate::indexer::{self, Job, THUMB_WIDTH};
 use crate::maintenance;
 use crate::moments::{type_icon_png, NEW_TYPE_COLOR, NEW_TYPE_GLYPH};
@@ -405,6 +406,20 @@ pub static TOOLS: &[Tool] = &[
         mutates: true,
         destructive: false,
         run: t_check_catalog,
+    },
+    Tool {
+        name: "export_videos",
+        description: "Write every video of the catalog to a local .xlsx, .csv or .json file (File > Export Video List). \
+                      Fields: title, actors, tags, path, length_seconds, quality (resolution, empty for videos indexed before it was stored), size_bytes.",
+        schema: r#"{"type":"object","properties":{
+            "path":{"type":"string","description":"Output file; its extension must match the format. An existing file is refused unless overwrite is true"},
+            "overwrite":{"type":"boolean","description":"Replace an existing file (default false)"},
+            "format":{"type":"string","enum":["xlsx","csv","json"],"description":"Default: from the file extension"},
+            "fields":{"type":"array","items":{"type":"string","enum":["title","actors","tags","path","length_seconds","quality","size_bytes"]},
+                      "description":"Columns to include (default: all)"}},"required":["path"]}"#,
+        mutates: false,
+        destructive: true,
+        run: t_export_videos,
     },
     Tool {
         name: "index_files",
@@ -986,6 +1001,32 @@ fn t_check_catalog(b: &mut dyn Backend, _: &Value) -> Result<Out> {
         "duplicates": check.duplicates.iter().map(|g| g.iter().map(brief).collect::<Vec<_>>()).collect::<Vec<_>>(),
         "sizes_updated": check.sizes_updated,
     })))
+}
+
+fn t_export_videos(b: &mut dyn Backend, a: &Value) -> Result<Out> {
+    let path = PathBuf::from(req_str(a, "path")?);
+    let format = match opt_str(a, "format")? {
+        Some(f) => Format::parse(&f).ok_or_else(|| anyhow!("Unknown format '{f}' (xlsx, csv or json)"))?,
+        None => path
+            .extension()
+            .and_then(|e| e.to_str())
+            .and_then(Format::parse)
+            .ok_or_else(|| anyhow!("Cannot tell the format from the file name: pass 'format' (xlsx, csv or json)"))?,
+    };
+    if Format::parse(path.extension().and_then(|e| e.to_str()).unwrap_or("")) != Some(format) {
+        bail!("File name must end with .{} for this format", format.ext());
+    }
+    if path.exists() && !opt_bool(a, "overwrite")?.unwrap_or(false) {
+        bail!("File already exists: {} (pass overwrite: true to replace it)", path.display());
+    }
+    let names = str_list(a, "fields")?;
+    let fields = if names.is_empty() {
+        Field::ALL.to_vec()
+    } else {
+        names.iter().map(|n| Field::parse(n).ok_or_else(|| anyhow!("Unknown field '{n}'"))).collect::<Result<Vec<_>>>()?
+    };
+    let videos = export::export(b.db()?, &fields, format, &path)?;
+    Ok(Out::Json(json!({"path": path.to_string_lossy(), "format": format.ext(), "videos": videos})))
 }
 
 // ---------- keywords, genres ----------

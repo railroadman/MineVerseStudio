@@ -1,4 +1,4 @@
-//! Catalog storage. Schema mirrors the original Fast Video Cataloger tables
+//! Catalog storage. Schema mirrors the original MineVerse Studio tables
 //! (VideoFile, Thumbnail, Tags, TaggedVideos, TaggedThumbnails, Actor, Cast, Genre, Settings,
 //! CompanionImage, ActorCompanionImage, CoverImages, Archive, ArchivedVideo).
 
@@ -55,6 +55,9 @@ pub struct Video {
     pub last_viewed: String,
     /// Number of moments (clone-only `Moment` table).
     pub moments: i64,
+    /// Frame size in pixels (clone-only `Width` / `Height` columns), 0 = unknown (indexed before they existed).
+    pub width: i64,
+    pub height: i64,
 }
 
 #[derive(Clone, Debug)]
@@ -310,7 +313,8 @@ const VIDEO_COLS: &str =
     "ID, IFNULL(Title,''), IFNULL(FilePath,''), IFNULL(LengthSeconds,0), IFNULL(Description,''), IFNULL(Rating,0), Genre, IFNULL(Link,''), IFNULL(IndexTime,''), IFNULL(FileSize,0), \
      IFNULL((SELECT Views FROM VideoViews WHERE VideoFileID = VideoFile.ID),0) AS ViewCount, \
      IFNULL((SELECT LastViewed FROM VideoViews WHERE VideoFileID = VideoFile.ID),''), \
-     (SELECT COUNT(*) FROM Moment WHERE VideoFileID = VideoFile.ID) AS MomentCount";
+     (SELECT COUNT(*) FROM Moment WHERE VideoFileID = VideoFile.ID) AS MomentCount, \
+     IFNULL(Width,0), IFNULL(Height,0)";
 
 fn row_video(r: &rusqlite::Row) -> rusqlite::Result<Video> {
     Ok(Video {
@@ -327,6 +331,8 @@ fn row_video(r: &rusqlite::Row) -> rusqlite::Result<Video> {
         views: r.get(10)?,
         last_viewed: r.get(11)?,
         moments: r.get(12)?,
+        width: r.get(13)?,
+        height: r.get(14)?,
     })
 }
 
@@ -350,6 +356,18 @@ fn migrate_actor_gender(conn: &Connection) -> Result<()> {
     let has: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('Actor') WHERE name = 'Gender'", [], |r| r.get(0))?;
     if has == 0 {
         conn.execute_batch("ALTER TABLE Actor ADD COLUMN Gender integer")?;
+    }
+    Ok(())
+}
+
+/// `VideoFile.Width` / `Height` (clone-only columns, filled by the indexer; NULL = unknown).
+fn migrate_video_resolution(conn: &Connection) -> Result<()> {
+    for col in ["Width", "Height"] {
+        let has: i64 =
+            conn.query_row("SELECT COUNT(*) FROM pragma_table_info('VideoFile') WHERE name = ?1", [col], |r| r.get(0))?;
+        if has == 0 {
+            conn.execute_batch(&format!("ALTER TABLE VideoFile ADD COLUMN {col} integer"))?;
+        }
     }
     Ok(())
 }
@@ -462,6 +480,7 @@ impl Db {
             conn.query_row("SELECT COUNT(*) = 0 FROM sqlite_master WHERE type = 'table' AND name = 'MomentType'", [], |r| r.get(0))?;
         conn.execute_batch(SCHEMA)?;
         migrate_actor_gender(&conn)?;
+        migrate_video_resolution(&conn)?;
         if conn.query_row("SELECT COUNT(*) FROM Genre", [], |r| r.get::<_, i64>(0))? == 0 {
             for g in DEFAULT_GENRES {
                 conn.execute("INSERT INTO Genre (Title) VALUES (?1)", [g])?;
@@ -563,6 +582,11 @@ impl Db {
 
     pub fn set_file_size(&self, id: i64, size: i64) -> Result<()> {
         self.conn.execute("UPDATE VideoFile SET FileSize = ?2 WHERE ID = ?1", params![id, size])?;
+        Ok(())
+    }
+
+    pub fn set_resolution(&self, id: i64, width: i64, height: i64) -> Result<()> {
+        self.conn.execute("UPDATE VideoFile SET Width = ?2, Height = ?3 WHERE ID = ?1", params![id, width, height])?;
         Ok(())
     }
 

@@ -4,6 +4,7 @@
 //! right edge (Video Details / Keywording / Actions / Cast); zoom slider + status at the bottom.
 
 use crate::crypt;
+use crate::export;
 use crate::db::{Actor, Db, Filter, Gender, Moment, MomentType, RatingCmp, SortBy, Tag, Video};
 use crate::indexer::{self, hidden_cmd, Job, Msg};
 use crate::maintenance::{self, CatalogCheck};
@@ -220,6 +221,12 @@ struct GenresDlg {
     new: String,
 }
 
+/// File > Export Video List: chosen format and fields.
+struct ExportDlg {
+    format: export::Format,
+    fields: HashSet<export::Field>,
+}
+
 /// Result of File > Find Duplicates and Missing Files; `sel` = videos ticked for removal.
 struct CheckDlg {
     check: CatalogCheck,
@@ -239,7 +246,8 @@ enum Act {
     SelectClick(i64, bool, bool),
     Step(i32),
     Play(i64, f64),
-    OpenDefault(i64),
+    /// Play (video, from seconds) in the system default player.
+    OpenDefault(i64, f64),
     ShowInFolder(i64),
     RemoveVideo(i64),
     /// Remove several videos; more than one asks first.
@@ -284,6 +292,8 @@ enum Act {
     AddVideoDialog,
     StartJob,
     Capture,
+    /// Write every video with the chosen fields to a file.
+    ExportVideos(Vec<export::Field>, export::Format, PathBuf),
 }
 
 pub struct App {
@@ -388,6 +398,11 @@ pub struct App {
     strip_at: f64,
     /// Plates of the playing moments over the video (Window > Show moments on video).
     show_moment_plates: bool,
+    /// Play videos in the system default player (Window > Play in external player, saved in settings.json).
+    external_player: bool,
+    /// (path, start) of the last external launch; tests record it instead of starting a player.
+    #[cfg(test)]
+    last_external: Option<(String, f64)>,
     /// Catalog-wide Moments tab.
     moment_list: MomentList,
     /// Previews of the Moments tab rows (moment image or nearest scene).
@@ -395,6 +410,7 @@ pub struct App {
     // dialogs
     new_catalog: Option<NewCatalogDlg>,
     genres_dlg: Option<GenresDlg>,
+    export_dlg: Option<ExportDlg>,
     moment_types_dlg: Option<MomentTypesDlg>,
     check_dlg: Option<CheckDlg>,
     /// (videos, bytes) of the whole catalog, shown in the status bar.
@@ -532,10 +548,14 @@ impl App {
             strip_menu: None,
             strip_at: 0.0,
             show_moment_plates: true,
+            external_player: load_settings(),
+            #[cfg(test)]
+            last_external: None,
             moment_list: MomentList::default(),
             moment_previews: HashMap::new(),
             new_catalog: None,
             genres_dlg: None,
+            export_dlg: None,
             moment_types_dlg: None,
             check_dlg: None,
             totals: (0, 0),
@@ -682,7 +702,7 @@ impl App {
         self.recent.truncate(8);
         save_recent(&self.recent);
         self.ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!(
-            "Fast Video Cataloger - {}",
+            "MineVerse Studio - {}",
             path.display()
         )));
         self.status = format!("Opened {}", path.display());
@@ -886,6 +906,27 @@ impl App {
         if r.is_err() {
             open_default(&path);
         }
+    }
+
+    /// Plays `id` from `t` in the system default player; pauses the embedded player if it shows `id`.
+    fn play_external(&mut self, id: i64, t: f64) {
+        let Some(path) = self.video_path(id) else { return };
+        if !Path::new(&path).exists() {
+            self.status = format!("File not found: {path}");
+            return;
+        }
+        if self.player_video == Some(id) {
+            if let Some(p) = &self.player {
+                p.set_pause(true);
+            }
+        }
+        self.count_view(id);
+        #[cfg(test)]
+        {
+            self.last_external = Some((path, t));
+        }
+        #[cfg(not(test))]
+        open_external(&path, t);
     }
 
     /// One more view of `id` (playback started, in the embedded player or externally).
@@ -1107,13 +1148,9 @@ impl App {
                     self.select(id);
                 }
             }
+            Act::Play(id, t) if self.external_player => self.play_external(id, t),
             Act::Play(id, t) => self.play(id, t),
-            Act::OpenDefault(id) => {
-                if let Some(p) = self.video_path(id) {
-                    self.count_view(id);
-                    open_default(&p);
-                }
-            }
+            Act::OpenDefault(id, t) => self.play_external(id, t),
             Act::ShowInFolder(id) => {
                 if let Some(p) = self.video_path(id) {
                     show_in_folder(&p);
@@ -1364,6 +1401,10 @@ impl App {
             }
             Act::StartJob => self.start_job(),
             Act::Capture => self.capture_scene()?,
+            Act::ExportVideos(fields, format, path) => {
+                let n = export::export(self.db(), &fields, format, &path)?;
+                self.status = format!("Exported {n} video(s) to {}", path.display());
+            }
         }
         Ok(())
     }
@@ -2004,7 +2045,7 @@ impl App {
         theme::section(ui, "common_actions", "Common Actions", true, |ui| {
             let w = Vec2::new(ui.available_width().min(256.0), 26.0);
             if ui.add(egui::Button::new("Play").min_size(w)).on_hover_text("Play video file in external video player").clicked() {
-                acts.push(Act::OpenDefault(id));
+                acts.push(Act::OpenDefault(id, 0.0));
             }
             if ui.add(egui::Button::new("Open Folder").min_size(w)).on_hover_text("Open folder containing the video file").clicked() {
                 acts.push(Act::ShowInFolder(id));
@@ -2107,7 +2148,10 @@ impl App {
                                     toggle(&mut self.scene_sel, s.id);
                                 } else {
                                     self.scene_sel = vec![s.id];
-                                    acts.push(Act::Play(vid, s.time));
+                                    // An external player would open a new window on every click.
+                                    if !self.external_player {
+                                        acts.push(Act::Play(vid, s.time));
+                                    }
                                 }
                             }
                             resp.context_menu(|ui| {
@@ -2204,7 +2248,7 @@ impl App {
                 if icon_button(ui, Icon::Forward, 36.0, has).on_hover_text("Forward 10 seconds").clicked() {
                     seek_to = Some(now + 10.0);
                 }
-                let right = 36.0 * 2.0 + 40.0 + 24.0;
+                let right = 36.0 * 3.0 + 44.0 + 24.0;
                 let w = (ui.available_width() - right).max(80.0);
                 ui.vertical(|ui| {
                     ui.set_width(w);
@@ -2243,6 +2287,14 @@ impl App {
                 }
                 if icon_button(ui, Icon::Fullscreen, 36.0, has).on_hover_text("Go to fullscreen, Esc to end").clicked() {
                     fullscreen = true;
+                }
+                let en = self.player_video.is_some();
+                let ext = icon_button(ui, Icon::External, 36.0, en);
+                ext.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, en, "External player"));
+                if ext.on_hover_text("Play video file in external video player").clicked() {
+                    if let Some(id) = self.player_video {
+                        acts.push(Act::OpenDefault(id, now));
+                    }
                 }
                 ui.vertical(|ui| {
                     ui.spacing_mut().slider_width = 36.0;
@@ -2721,6 +2773,47 @@ impl App {
         }
     }
 
+    fn ui_export_dialog(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
+        let Some(d) = &mut self.export_dlg else { return };
+        let mut open = true;
+        egui::Window::new("Export Video List").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label("Format");
+            ui.horizontal(|ui| {
+                for f in export::Format::ALL {
+                    ui.radio_value(&mut d.format, f, f.label());
+                }
+            });
+            ui.separator();
+            ui.label("Include");
+            for f in export::Field::ALL {
+                let mut on = d.fields.contains(&f);
+                if ui.checkbox(&mut on, f.label()).changed() {
+                    if on {
+                        d.fields.insert(f);
+                    } else {
+                        d.fields.remove(&f);
+                    }
+                }
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!d.fields.is_empty(), egui::Button::new("Export...")).clicked() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter(d.format.label(), &[d.format.ext()])
+                        .set_file_name(format!("videos.{}", d.format.ext()))
+                        .save_file()
+                    {
+                        let fields = export::Field::ALL.into_iter().filter(|f| d.fields.contains(f)).collect();
+                        acts.push(Act::ExportVideos(fields, d.format, p));
+                    }
+                }
+            });
+        });
+        if !open {
+            self.export_dlg = None;
+        }
+    }
+
     fn ui_check_dialog(&mut self, ctx: &egui::Context, acts: &mut Vec<Act>) {
         let Some(d) = &mut self.check_dlg else { return };
         let mut open = true;
@@ -3045,6 +3138,14 @@ This catalog is not encrypted. Set a password; the file will be saved encrypted.
                     acts.push(Act::CheckCatalog);
                     ui.close_menu();
                 }
+                if ui
+                    .add_enabled(has_db, egui::Button::new("Export Video List..."))
+                    .on_hover_text("Save the list of all videos to an Excel, CSV or JSON file")
+                    .clicked()
+                {
+                    self.export_dlg = Some(ExportDlg { format: export::Format::Xlsx, fields: export::Field::ALL.into_iter().collect() });
+                    ui.close_menu();
+                }
                 ui.menu_button("Recent Catalogs", |ui| {
                     for p in self.recent.clone() {
                         if ui.button(p.display().to_string()).clicked() {
@@ -3069,6 +3170,13 @@ This catalog is not encrypted. Set a password; the file will be saved encrypted.
                 ui.checkbox(&mut self.show_player, "Video Player");
                 ui.checkbox(&mut self.show_moment_plates, "Show moments on video")
                     .on_hover_text("Name and comment of the playing moment in the corner of the video");
+                if ui
+                    .checkbox(&mut self.external_player, "Play in external player")
+                    .on_hover_text("Play videos in the system default video player")
+                    .changed()
+                {
+                    save_settings(self.external_player);
+                }
                 for (s, n) in Side::ALL {
                     if ui.button(n).clicked() {
                         self.side = Some(s);
@@ -3138,6 +3246,7 @@ This catalog is not encrypted. Set a password; the file will be saved encrypted.
                 ui.label(RichText::new("Catalogs are always stored encrypted with a password.").size(13.0));
                 ui.add_space(12.0);
                 let mut open = None;
+                let mut remove = None;
                 egui::Frame::none().fill(PANEL).inner_margin(8.0).rounding(4.0).show(ui, |ui| {
                     ui.set_width(560.0);
                     if self.recent.is_empty() {
@@ -3155,6 +3264,12 @@ This catalog is not encrypted. Set a password; the file will be saved encrypted.
                             if r.double_clicked() && exists {
                                 open = Some(p.clone());
                             }
+                            r.context_menu(|ui| {
+                                if ui.button("Remove from list").on_hover_text("Forget this catalog; the file is not deleted").clicked() {
+                                    remove = Some(i);
+                                    ui.close_menu();
+                                }
+                            });
                         }
                     });
                     ui.add_space(8.0);
@@ -3171,8 +3286,21 @@ This catalog is not encrypted. Set a password; the file will be saved encrypted.
                         if theme::button(ui, "New...").on_hover_text("Create a new catalog").clicked() {
                             self.new_catalog = Some(NewCatalogDlg { path: None });
                         }
+                        let has = self.start_sel < self.recent.len();
+                        if ui
+                            .add_enabled(has, egui::Button::new("Remove").min_size(Vec2::new(90.0, 26.0)))
+                            .on_hover_text("Remove the selected catalog from the list; the file is not deleted")
+                            .clicked()
+                        {
+                            remove = Some(self.start_sel);
+                        }
                     });
                 });
+                if let Some(i) = remove {
+                    self.recent.remove(i);
+                    save_recent(&self.recent);
+                    self.start_sel = self.start_sel.min(self.recent.len().saturating_sub(1));
+                }
                 if let Some(p) = open {
                     self.open_catalog(&p);
                 }
@@ -3310,6 +3438,7 @@ impl App {
             self.ui_filter_window(ctx, &mut acts);
             self.ui_actor_dialog(ctx, &mut acts);
             self.ui_genres_dialog(ctx, &mut acts);
+            self.ui_export_dialog(ctx, &mut acts);
             self.ui_moment_types_dialog(ctx, &mut acts);
             self.ui_moment_popup(ctx, &mut acts);
             self.ui_check_dialog(ctx, &mut acts);
@@ -3354,6 +3483,7 @@ enum Icon {
     Search,
     Folder,
     File,
+    External,
 }
 
 /// Round (transport) or rounded-square (camera, fullscreen, filter) button with a painted glyph.
@@ -3424,6 +3554,19 @@ fn paint_glyph(p: &egui::Painter, c: Pos2, s: f32, icon: Icon, col: Color32) {
                 p.line_segment([corner, corner + Vec2::new(dx * k, 0.0)], st);
                 p.line_segment([corner, corner + Vec2::new(0.0, dy * k)], st);
             }
+        }
+        Icon::External => {
+            // Window with an arrow leaving it through the top-right corner.
+            let st = Stroke::new(2.0, col);
+            let r = Rect::from_center_size(c + Vec2::new(-s * 0.3, s * 0.3), Vec2::splat(s * 2.6));
+            p.line_segment([r.right_top() - Vec2::new(s * 1.0, 0.0), r.left_top()], st);
+            p.line_segment([r.left_top(), r.left_bottom()], st);
+            p.line_segment([r.left_bottom(), r.right_bottom()], st);
+            p.line_segment([r.right_bottom(), r.right_top() + Vec2::new(0.0, s * 1.0)], st);
+            let tip = c + Vec2::new(s * 1.6, -s * 1.6);
+            p.line_segment([c, tip], st);
+            p.line_segment([tip, tip - Vec2::new(s * 1.1, 0.0)], st);
+            p.line_segment([tip, tip + Vec2::new(0.0, s * 1.1)], st);
         }
         Icon::Funnel => {
             let pts = vec![
@@ -3544,7 +3687,7 @@ fn video_menu(ui: &mut Ui, id: i64, ids: &[i64], acts: &mut Vec<Act>) {
     }
     ui.menu_button("File", |ui| {
         if ui.button("Play").on_hover_text("Play video in external program").clicked() {
-            acts.push(Act::OpenDefault(id));
+            acts.push(Act::OpenDefault(id, 0.0));
             ui.close_menu();
         }
         if ui.button("Open Folder").on_hover_text("Open video folder").clicked() {
@@ -3669,6 +3812,64 @@ fn open_default(path: &str) {
     let _ = std::process::Command::new(program).arg(path).spawn();
 }
 
+/// Opens a video in the system default player, from `t` seconds when the player is a known one.
+#[cfg_attr(test, allow(dead_code))]
+fn open_external(path: &str, t: f64) {
+    #[cfg(windows)]
+    if t > 0.0 {
+        let ext = Path::new(path).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
+        if let Some((exe, args)) = default_player_exe(&ext).and_then(|exe| external_args(&exe, path, t).map(|a| (exe, a))) {
+            if std::process::Command::new(exe).args(args).spawn().is_ok() {
+                return;
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = t;
+    open_default(path);
+}
+
+/// Command-line arguments that start `exe` (a known player) at `t` seconds; `None` for other programs.
+fn external_args(exe: &Path, path: &str, t: f64) -> Option<Vec<String>> {
+    let stem = exe.file_stem()?.to_string_lossy().to_lowercase();
+    let secs = format!("{t:.3}");
+    let args = match stem.as_str() {
+        "vlc" => vec![format!("--start-time={secs}"), path.into()],
+        "mpv" => vec![format!("--start={secs}"), path.into()],
+        "mpc-hc" | "mpc-hc64" | "mpc-be" | "mpc-be64" => vec![path.into(), "/start".into(), format!("{}", (t * 1000.0).round() as i64)],
+        "potplayer" | "potplayer64" | "potplayermini" | "potplayermini64" => {
+            let s = t.max(0.0) as i64;
+            vec![path.into(), format!("/seek={:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)]
+        }
+        _ => return None,
+    };
+    Some(args)
+}
+
+/// Program that opens `.ext` files (the user's default video player).
+#[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
+fn default_player_exe(ext: &str) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "shlwapi")]
+    extern "system" {
+        fn AssocQueryStringW(flags: u32, s: u32, assoc: *const u16, extra: *const u16, out: *mut u16, out_len: *mut u32) -> i32;
+    }
+    const ASSOCSTR_EXECUTABLE: u32 = 2;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (assoc, verb) = (wide(&format!(".{ext}")), wide("open"));
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    // SAFETY: null-terminated inputs, `buf` holds `len` u16s.
+    let hr = unsafe { AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, assoc.as_ptr(), verb.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    if hr != 0 || len == 0 {
+        return None;
+    }
+    buf.truncate(len as usize - 1);
+    let exe = PathBuf::from(std::ffi::OsString::from_wide(&buf));
+    exe.is_file().then_some(exe)
+}
+
 /// Opens the file manager with the file selected (Linux: just its folder).
 fn show_in_folder(path: &str) {
     #[cfg(windows)]
@@ -3691,7 +3892,7 @@ fn config_file() -> Option<PathBuf> {
         let dir = format!("fvc_test_config_{}_{:?}", std::process::id(), std::thread::current().id());
         return Some(std::env::temp_dir().join(dir).join("last_catalog.txt"));
     }
-    config_dir().map(|d| d.join("FastVideoCatalogerRs").join("last_catalog.txt"))
+    config_dir().map(|d| d.join("MineVerseStudio").join("last_catalog.txt"))
 }
 
 /// Per-user settings folder: %APPDATA%, ~/Library/Application Support, $XDG_CONFIG_HOME or ~/.config.
@@ -3721,6 +3922,27 @@ fn save_recent(list: &[PathBuf]) {
     }
 }
 
+/// `settings.json` next to the recent-catalog list.
+fn settings_file() -> Option<PathBuf> {
+    config_file().map(|f| f.with_file_name("settings.json"))
+}
+
+/// Window > Play in external player; off when the file is missing or unreadable.
+fn load_settings() -> bool {
+    settings_file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["external_player"].as_bool())
+        .unwrap_or(false)
+}
+
+fn save_settings(external_player: bool) {
+    if let Some(f) = settings_file() {
+        let _ = std::fs::create_dir_all(f.parent().unwrap());
+        let _ = std::fs::write(f, serde_json::json!({ "external_player": external_player }).to_string());
+    }
+}
+
 mod mcp_backend;
 mod moments;
 #[cfg(test)]
@@ -3731,6 +3953,27 @@ use moments::{MomentList, MomentPopup, MomentTypesDlg};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_player_start_args() {
+        let a = |exe: &str| external_args(Path::new(exe), "c:/v/a b.mp4", 3725.5);
+        assert_eq!(a(r"C:\Program Files\VideoLAN\VLC\vlc.exe").unwrap(), ["--start-time=3725.500", "c:/v/a b.mp4"]);
+        assert_eq!(a("mpv.exe").unwrap(), ["--start=3725.500", "c:/v/a b.mp4"]);
+        assert_eq!(a("mpc-hc64.exe").unwrap(), ["c:/v/a b.mp4", "/start", "3725500"]);
+        assert_eq!(a("MPC-BE.exe").unwrap(), ["c:/v/a b.mp4", "/start", "3725500"]);
+        assert_eq!(a("PotPlayerMini64.exe").unwrap(), ["c:/v/a b.mp4", "/seek=01:02:05"]);
+        assert_eq!(a("Microsoft.Media.Player.exe"), None);
+        assert_eq!(a(""), None);
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        assert!(!load_settings());
+        save_settings(true);
+        assert!(load_settings());
+        std::fs::write(settings_file().unwrap(), "not json").unwrap();
+        assert!(!load_settings());
+    }
 
     #[test]
     fn time_fmt() {

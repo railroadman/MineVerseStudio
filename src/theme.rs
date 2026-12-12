@@ -1,4 +1,4 @@
-//! Look of the original Fast Video Cataloger (WPF + AvalonDock "Fvc" theme).
+//! Look of the original MineVerse Studio (WPF + AvalonDock "Fvc" theme).
 //! Colours come from the original `fvcdictionary.baml` / `mainwindow.baml` resources.
 
 use eframe::egui::{
@@ -425,7 +425,7 @@ pub fn progress_bar(ui: &mut Ui, progress: f32, height: f32, fill: Color32) {
     painter.rect_filled(filled, Rounding::ZERO, fill);
 }
 
-/// "FastVideoCataloger" word mark (purple / green / purple).
+/// "MineVerseStudio" word mark (purple / green / purple).
 pub fn logo(ui: &mut Ui, size: f32) {
     let mut job = egui::text::LayoutJob::default();
     for (t, c) in [("Fast", PURPLE), ("Video", GREEN), ("Cataloger", PURPLE)] {

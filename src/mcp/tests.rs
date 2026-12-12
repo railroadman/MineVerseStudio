@@ -348,6 +348,40 @@ fn tool_check_catalog() {
     assert_eq!(d["duplicates"], json!([]));
 }
 
+#[test]
+fn tool_export_videos() {
+    let (mut h, _) = seeded();
+    let csv = temp("videos.csv");
+    let d = data(&mut h, "export_videos", json!({"path": csv.to_string_lossy(), "fields": ["title", "actors"]}));
+    assert_eq!((d["format"].as_str(), d["videos"].as_i64()), (Some("csv"), Some(2)));
+    let text = std::fs::read_to_string(&csv).unwrap();
+    assert!(text.contains("Title,Actors\r\nAlpha,John Doe\r\n"), "{text}");
+    let json_file = temp("videos.json");
+    data(&mut h, "export_videos", json!({"path": json_file.to_string_lossy(), "format": "json", "fields": ["size_bytes"]}));
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&json_file).unwrap()).unwrap();
+    assert_eq!(v[0], json!({"size_bytes": 1_000_000_000}));
+    let xlsx = temp("videos.xlsx");
+    data(&mut h, "export_videos", json!({"path": xlsx.to_string_lossy()}));
+    assert_eq!(&std::fs::read(&xlsx).unwrap()[..2], b"PK");
+}
+
+#[test]
+fn tool_export_videos_errors() {
+    let (mut h, _) = seeded();
+    let p = temp("videos.csv").to_string_lossy().to_string();
+    assert_eq!(call_err(&mut h, "export_videos", json!({"path": p, "fields": ["colour"]})), "Unknown field 'colour'");
+    assert_eq!(call_err(&mut h, "export_videos", json!({"path": p, "format": "doc"})), "Unknown format 'doc' (xlsx, csv or json)");
+    assert!(call_err(&mut h, "export_videos", json!({"path": temp("videos").to_string_lossy()})).starts_with("Cannot tell the format"));
+    assert!(call_err(&mut h, "export_videos", json!({})).contains("path"));
+    assert_eq!(
+        call_err(&mut h, "export_videos", json!({"path": p, "format": "json"})),
+        "File name must end with .json for this format"
+    );
+    data(&mut h, "export_videos", json!({"path": p}));
+    assert!(call_err(&mut h, "export_videos", json!({"path": p})).starts_with("File already exists"));
+    data(&mut h, "export_videos", json!({"path": p, "overwrite": true, "fields": ["title"]}));
+}
+
 // ---------- tools: actors and cast ----------
 
 #[test]
@@ -637,7 +671,7 @@ fn second_open_is_locked() {
     encrypted_catalog(&path, "pw", &Db::load_memory(None).unwrap());
     let first = Headless::open(&path, "pw").unwrap();
     let err = Headless::open(&path, "pw").err().unwrap().to_string();
-    assert!(err.contains("another Fast Video Cataloger process"), "{err}");
+    assert!(err.contains("another MineVerse Studio process"), "{err}");
     drop(first);
     assert!(Headless::open(&path, "pw").is_ok());
 }

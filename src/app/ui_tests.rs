@@ -994,6 +994,27 @@ fn catalog_filter_and_column_by_moments() {
 }
 
 #[test]
+fn export_video_list_dialog_and_act() {
+    let (db, _) = seed();
+    let mut h = Harness::new();
+    h.open(db);
+    h.click("File");
+    h.click("Export Video List...");
+    let d = h.app.export_dlg.as_ref().unwrap();
+    assert_eq!(d.fields.len(), export::Field::ALL.len());
+    h.frame();
+
+    let path = std::env::temp_dir().join(format!("fvc_ui_export_{}.csv", std::process::id()));
+    h.app.apply(vec![Act::ExportVideos(vec![export::Field::Title], export::Format::Csv, path.clone())]);
+    assert!(h.app.status.starts_with("Exported 2 video(s)"), "{}", h.app.status);
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Title\r\n"));
+    let _ = std::fs::remove_file(path);
+
+    h.app.apply(vec![Act::ExportVideos(vec![], export::Format::Csv, std::env::temp_dir().join("x.csv"))]);
+    assert!(h.app.status.contains("at least one field"), "{}", h.app.status);
+}
+
+#[test]
 fn genres_dialog_and_menus() {
     let (db, s) = seed();
     let mut h = Harness::new();
@@ -1495,7 +1516,7 @@ fn catalog_lock_blocks_second_app() {
     let path = h.open(db);
     let mut other = Harness::new();
     let err = other.app.set_catalog(Db::load_memory(None).unwrap(), path, crypt::Key::new("pw").unwrap());
-    assert!(err.unwrap_err().to_string().contains("another Fast Video Cataloger process"));
+    assert!(err.unwrap_err().to_string().contains("another MineVerse Studio process"));
 }
 
 /// Catalog row of the video with this title, clicked with `modifiers`.
@@ -1601,3 +1622,80 @@ fn tiles_multi_select() {
     h.click("Remove (2)");
     assert!(h.app.remove_dlg.is_some());
 }
+
+#[test]
+fn external_player_option() {
+    let (db, s) = seed();
+    let path = s.file_a.to_string_lossy().to_string();
+    let mut h = Harness::new();
+    h.open(db);
+    assert!(!h.app.external_player);
+    h.click("Window");
+    h.click("Play in external player");
+    h.click("Window"); // close the menu
+    assert!(h.app.external_player);
+    assert!(load_settings());
+
+    // Double click plays externally, the embedded player stays closed.
+    h.double_click("Alpha");
+    assert_eq!(h.app.last_external, Some((path.clone(), 0.0)));
+    assert!(h.app.player_video.is_none());
+    assert_eq!(h.app.videos.iter().find(|v| v.id == s.a).unwrap().views, 1);
+
+    // A scene click only selects; "Play from here" plays externally from the scene.
+    h.app.last_external = None;
+    h.click("00:00:30");
+    assert_eq!(h.app.scene_sel, vec![s.thumbs[1]]);
+    assert!(h.app.last_external.is_none() && h.app.player_video.is_none());
+    h.right_click("00:00:30");
+    h.click("Play from here");
+    assert_eq!(h.app.last_external, Some((path.clone(), 30.0)));
+
+    // Missing file: status, no launch.
+    h.app.last_external = None;
+    h.double_click("Beta");
+    assert_eq!(h.app.status, "File not found: c:/missing/beta.mp4");
+    assert!(h.app.last_external.is_none());
+
+    // Option off: back to the embedded player; the setting is saved.
+    h.click("Window");
+    h.click("Play in external player");
+    assert!(!h.app.external_player && !load_settings());
+}
+
+#[test]
+fn player_toolbar_plays_externally_at_position() {
+    let (db, s) = seed();
+    let mut h = Harness::new();
+    h.open(db);
+    h.click("External player"); // disabled without a video in the player
+    assert!(h.app.last_external.is_none());
+    // Alpha's file is not a real video, so no player opens: the position is the pending seek target.
+    h.app.player_video = Some(s.a);
+    h.app.seek_pending = Some(12.0);
+    h.app.seek_started = Instant::now();
+    h.click("External player");
+    assert_eq!(h.app.last_external, Some((s.file_a.to_string_lossy().to_string(), 12.0)));
+}
+
+#[test]
+fn start_page_removes_recent_catalogs() {
+    let (a, b, c) = (temp("a.fvc"), temp("b.fvc"), temp("c.fvc"));
+    std::fs::write(&b, b"x").unwrap();
+    let mut h = Harness::new();
+    h.app.recent = vec![a.clone(), b.clone(), c.clone()];
+    h.frame();
+    // Missing catalog: right click > Remove from list.
+    h.right_click(&a.display().to_string());
+    h.click("Remove from list");
+    assert_eq!(h.app.recent, vec![b.clone(), c.clone()]);
+    assert_eq!(load_recent(), vec![b.clone(), c.clone()]);
+    // Selected last row: Remove button; the selection moves to the remaining row.
+    h.click(&c.display().to_string());
+    h.click("Remove");
+    assert_eq!((h.app.recent.clone(), h.app.start_sel), (vec![b.clone()], 0));
+    assert!(b.exists()); // only the list entry goes
+    h.click("Remove");
+    assert!(h.app.recent.is_empty() && load_recent().is_empty());
+    assert!(h.has("No recent catalogs"));
+}

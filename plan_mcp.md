@@ -1,4 +1,4 @@
-# План: поддержка MCP в Fast Video Cataloger (plan_mcp.md)
+# План: поддержка MCP в MineVerse Studio (plan_mcp.md)
 
 > Первый шаг исполнителя: сохранить этот документ как `plan_mcp.md` в корне репозитория (CRLF) и внести
 > раздел MCP в `CLAUDE.md` (текст — в шаге 12). Документ рассчитан на исполнение более простой моделью: шаги атомарны,
@@ -90,7 +90,7 @@ use std::path::Path;
 
 pub fn lock(catalog: &Path) -> Result<File> {
     let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(catalog.with_extension("fvc.lock"))?;
-    f.try_lock().map_err(|_| anyhow!("Catalog is open in another Fast Video Cataloger process"))?;
+    f.try_lock().map_err(|_| anyhow!("Catalog is open in another MineVerse Studio process"))?;
     Ok(f)
 }
 ```

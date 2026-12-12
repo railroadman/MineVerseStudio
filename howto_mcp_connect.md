@@ -8,7 +8,7 @@ set a password, and it is re-saved encrypted.
 Claude starts `fvc.exe` itself, nothing to launch by hand. Register it once:
 
 ```
-claude mcp add fvc --env FVC_PASSWORD=<password> -- C:\Work\Projects\Apps\FastVieoCataloger\target\release\fvc.exe --mcp C:\path\MyVideos.fvc
+claude mcp add fvc --env FVC_PASSWORD=<password> -- C:\Work\Projects\Apps\MineVerseStudio\target\release\fvc.exe --mcp C:\path\MyVideos.fvc
 ```
 
 Changes are saved to the catalog automatically. While Claude holds the catalog, the GUI cannot open it

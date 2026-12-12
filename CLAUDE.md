@@ -1,6 +1,6 @@
-# Fast Video Cataloger — Rust clone
+# MineVerse Studio — Rust clone
 
-Clean-room functional clone of `C:\Tools\Fast Video Cataloger\FastVideoCataloger_ws.exe`
+Clean-room functional clone of the original application executable
 (original: WPF/.NET + AvalonDock, System.Data.SQLite, DirectShow/LAV). Goal: look and behave like the original.
 Progress log, reverse-engineering findings and TODO list: `process.md` — read it first, update its Done/TODO when a feature lands.
 
@@ -40,7 +40,7 @@ serde_json + tiny_http + base64 (MCP server: own JSON-RPC, no SDK).
 - Build fails with `failed to remove file ...fvc.exe` when the app is running: ask the user to close it.
 - Runtime: `ffmpeg`/`ffprobe` in PATH; VLC 3.x 64-bit (`FVC_VLC_DIR`, `<exe dir>/vlc`, then the OS install:
   `%ProgramFiles%\VideoLAN\VLC`, `/Applications/VLC.app/Contents/MacOS`, `/usr/lib/...` for `libvlc.so.5`), else `ffplay` fallback.
-- Settings / recent catalogs: `<config dir>/FastVideoCatalogerRs` (`%APPDATA%`, `~/Library/Application Support`,
+- Settings / recent catalogs: `<config dir>/MineVerseStudio` (`%APPDATA%`, `~/Library/Application Support`,
   `$XDG_CONFIG_HOME` or `~/.config`).
 - Cross-platform: keep OS-specific code behind `#[cfg(windows)]` / `#[cfg(target_os = "macos")]` / `#[cfg(not(any(..)))]`
   (open/show-in-folder helpers, VLC lookup, fonts, config dir). Only Windows builds are verified.
@@ -59,6 +59,7 @@ serde_json + tiny_http + base64 (MCP server: own JSON-RPC, no SDK).
   `src/app/moments.rs` — all Moments UI (`impl App`): Moment Types dialog, `moment_icon` (use it for every type icon),
   player strip (`moment_strip`), I / O / `[` `]`, New / Edit Moment window (`MomentPopup`), Moments pane and tab, `apply_moment*`.
   `App::moments` = moments of the video **in the player** (`sync_moments`); `video_moments` = of the selected video.
+- `src/export.rs` — File > Export Video List: videos + chosen fields -> .xlsx (`rust_xlsxwriter`) / .csv (UTF-8 BOM) / .json.
 - `src/maintenance.rs` — catalog check: missing files, duplicates (same size + length), refreshes `FileSize`.
 - `src/db.rs` — `Db` over SQLite; schema copied from the original (`VideoCatalogService.dll`). Keep table/column names
   original-compatible; migrations run in `Db::init`. Default genres seeded when `Genre` is empty.
@@ -97,6 +98,6 @@ serde_json + tiny_http + base64 (MCP server: own JSON-RPC, no SDK).
   previous click, otherwise egui counts a triple click.
 
 ## Reverse engineering the original
-- Tutorial screenshots: `C:\Tools\Fast Video Cataloger\tutorial\img\*.png`, docs `tutorial\*.htm`.
-- UI strings: `strings -el FastVideoCataloger_ws.exe`; SQL/schema: `strings -el VideoCatalogService.dll`.
+- Tutorial screenshots: `<original app dir>\tutorial\img\*.png`, docs `tutorial\*.htm`.
+- UI strings: `strings -el <original>.exe`; SQL/schema: `strings -el VideoCatalogService.dll`.
 - Original catalogs may be encrypted (System.Data.SQLite RC4) and can't be opened by plain SQLite.
