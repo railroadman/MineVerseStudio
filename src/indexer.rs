@@ -34,10 +34,18 @@ pub fn collect(dir: &Path, recursive: bool) -> Vec<PathBuf> {
         .collect()
 }
 
+/// ffmpeg/ffprobe/ffplay shipped next to the app (`<exe dir>/ffmpeg/` or `<exe dir>/`); `None` -> use PATH.
+fn bundled_tool(program: &str) -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| std::env::current_exe().ok()?.parent().map(Path::to_path_buf)).as_ref()?;
+    let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    [dir.join("ffmpeg").join(&file), dir.join(&file)].into_iter().find(|p| p.is_file())
+}
+
 /// Command that does not flash a console window on Windows.
 pub fn hidden_cmd(program: &str) -> Command {
     #[allow(unused_mut)]
-    let mut c = Command::new(program);
+    let mut c = Command::new(bundled_tool(program).unwrap_or_else(|| PathBuf::from(program)));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -46,9 +54,20 @@ pub fn hidden_cmd(program: &str) -> Command {
     c
 }
 
+/// Like `hidden_cmd`, but runs at below-normal CPU priority (Windows) so indexing doesn't starve the PC.
+pub fn low_priority_cmd(program: &str) -> Command {
+    let mut c = hidden_cmd(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000 | 0x0000_4000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+    }
+    c
+}
+
 /// (duration seconds, frame width, frame height) in one ffprobe call; size is (0, 0) when there is no video stream.
 pub fn probe_video(path: &Path) -> Result<(f64, i64, i64)> {
-    let out = hidden_cmd("ffprobe")
+    let out = low_priority_cmd("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration"])
         .args(["-of", "json"])
         .arg(path)
@@ -66,7 +85,7 @@ pub fn probe_video(path: &Path) -> Result<(f64, i64, i64)> {
 
 /// Grab one JPEG frame at `t` seconds, scaled to `width`.
 pub fn grab_frame(path: &Path, t: f64, width: u32) -> Result<Vec<u8>> {
-    let out = hidden_cmd("ffmpeg")
+    let out = low_priority_cmd("ffmpeg")
         .args(["-v", "error", "-ss", &format!("{t:.3}"), "-i"])
         .arg(path)
         .args(["-frames:v", "1", "-vf", &format!("scale={width}:-2"), "-q:v", "4"])

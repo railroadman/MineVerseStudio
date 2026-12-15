@@ -38,7 +38,7 @@ serde_json + tiny_http + base64 (MCP server: own JSON-RPC, no SDK).
   widgets need `response.widget_info(..)` to be findable. Tests never call rfd dialogs, VLC playback, open/show-in-folder.
   `config_file()` points to a per-thread temp file under `cfg(test)`.
 - Build fails with `failed to remove file ...fvc.exe` when the app is running: ask the user to close it.
-- Runtime: `ffmpeg`/`ffprobe` in PATH; VLC 3.x 64-bit (`FVC_VLC_DIR`, `<exe dir>/vlc`, then the OS install:
+- Runtime: `ffmpeg`/`ffprobe` in `<exe dir>/ffmpeg/` (or `<exe dir>/`), else PATH; VLC 3.x 64-bit (`FVC_VLC_DIR`, `<exe dir>/vlc`, then the OS install:
   `%ProgramFiles%\VideoLAN\VLC`, `/Applications/VLC.app/Contents/MacOS`, `/usr/lib/...` for `libvlc.so.5`), else `ffplay` fallback.
 - Settings / recent catalogs: `<config dir>/MineVerseStudio` (`%APPDATA%`, `~/Library/Application Support`,
   `$XDG_CONFIG_HOME` or `~/.config`).

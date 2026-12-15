@@ -217,8 +217,20 @@ unsafe extern "C" fn cb_display(opaque: *mut c_void, _picture: *mut c_void) {
     s.ctx.request_repaint();
 }
 
-/// Display size of the first video stream (sample aspect ratio applied).
+/// Display size of the first video stream (sample aspect ratio applied). Cached per path:
+/// every seek reopens the player, and ffprobe on the UI thread is slow.
 fn probe_display_size(path: &Path) -> Option<(u32, u32)> {
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<PathBuf, (u32, u32)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(s) = cache.lock().unwrap().get(path) {
+        return Some(*s);
+    }
+    let size = probe_display_size_uncached(path)?;
+    cache.lock().unwrap().insert(path.to_path_buf(), size);
+    Some(size)
+}
+
+fn probe_display_size_uncached(path: &Path) -> Option<(u32, u32)> {
     let out = crate::indexer::hidden_cmd("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,sample_aspect_ratio"])
         .args(["-of", "default=nw=1"])
@@ -266,6 +278,9 @@ impl Player {
         if media.is_null() {
             return Err(anyhow!("cannot open media {}", path.display()));
         }
+        // Smaller input buffer: faster first frame after each reopen (seek).
+        let opt = CString::new(":file-caching=100")?;
+        unsafe { (v.api.media_add_option)(media, opt.as_ptr()) };
         if start > 0.0 {
             let opt = CString::new(format!(":start-time={start:.3}"))?;
             unsafe { (v.api.media_add_option)(media, opt.as_ptr()) };

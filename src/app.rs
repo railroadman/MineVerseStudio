@@ -955,7 +955,7 @@ impl App {
 
     /// Position of the glide started by `seek`: eases from the old position to the target.
     fn seek_glide_pos(&mut self) -> Option<f64> {
-        const SEEK_GLIDE: f64 = 0.35; // seconds
+        const SEEK_GLIDE: f64 = 0.12; // seconds
         let (from, to, at) = self.seek_anim?;
         let k = (at.elapsed().as_secs_f64() / SEEK_GLIDE).min(1.0);
         if k >= 1.0 {
