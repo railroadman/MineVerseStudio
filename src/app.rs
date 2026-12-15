@@ -2848,7 +2848,7 @@ impl App {
                     }
                 });
                 ui.add_space(8.0);
-                let title = format!("Possible duplicates: same size and length ({})", d.check.duplicates.len());
+                let title = format!("Possible duplicates: same size, length and content ({})", d.check.duplicates.len());
                 theme::section(ui, "check_dups", &title, true, |ui| {
                     if d.check.duplicates.is_empty() {
                         ui.label("No duplicates found.");

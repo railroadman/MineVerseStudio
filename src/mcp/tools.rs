@@ -401,7 +401,7 @@ pub static TOOLS: &[Tool] = &[
     },
     Tool {
         name: "check_catalog",
-        description: "Find missing files and duplicates (same size and length). Refreshes stored file sizes.",
+        description: "Find missing files and duplicates (same size, length and sampled content). Refreshes stored file sizes.",
         schema: NONE,
         mutates: true,
         destructive: false,

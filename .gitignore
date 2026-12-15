@@ -32,3 +32,6 @@ lcov.info
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Exported video lists
+*.xlsx

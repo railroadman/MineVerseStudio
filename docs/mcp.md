@@ -74,7 +74,7 @@ Tool names and argument names are public API: they are only extended, never rena
 | `add_moment`, `update_moment` | write | typed interval of a video (seconds, `end > start`), comment |
 | `delete_moment` | write, destructive | delete a moment |
 | `play_moment` | GUI | play the moment's video from its start |
-| `check_catalog` | write | missing files, duplicates, refresh file sizes |
+| `check_catalog` | write | missing files, duplicates (same size, length and sampled content: 1 MB from the start, middle and end), refresh file sizes |
 | `export_videos` | destructive | write all videos to a local `.xlsx` / `.csv` / `.json` file: `path`, optional `format` (default from extension) and `fields` (title, actors, tags, path, length_seconds, quality, size_bytes; default all); extension must match the format; an existing file is refused unless `overwrite: true` |
 | `index_files` | | start background indexing of files / folders |
 | `index_status`, `index_cancel` | | indexing progress (0-1, share of files; after the job: 1 when done, the reached value when cancelled) / cancel |
